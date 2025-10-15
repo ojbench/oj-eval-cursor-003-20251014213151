@@ -1,0 +1,9 @@
+--- /workspace/problem_003/.out_test	2025-10-15 04:47:26.699227006 +0000
++++ /workspace/data/003/data_test/test.out	2025-10-15 04:31:54.270514005 +0000
+@@ -45,4 +45,4 @@
+ Team_thu 3 3 418 + -2 + +3
+ [Info]Complete query ranking.
+ Team_thu NOW AT RANKING 3
+-[Info]Competition ends.
++[Info]Competition ends.
+\ No newline at end of file
