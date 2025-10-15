@@ -182,20 +182,6 @@ struct JudgeSystem{
         return A.name < B.name;
     }
 
-    bool lessRankSnapshotTeamIdx(int ia, int ib){
-        const Team &A = teams[ia];
-        const Team &B = teams[ib];
-        if(A.solvedSnap != B.solvedSnap) return A.solvedSnap > B.solvedSnap;
-        if(A.penaltySnap != B.penaltySnap) return A.penaltySnap < B.penaltySnap;
-        const vector<int> &va = A.solveTimesSnap;
-        const vector<int> &vb = B.solveTimesSnap;
-        size_t n = min(va.size(), vb.size());
-        for(size_t i=0;i<n;i++){
-            if(va[i] != vb[i]) return va[i] < vb[i];
-        }
-        return A.name < B.name;
-    }
-
     void buildFrozenSnapshot(){
         for(auto &t : teams){
             ensureTeamSize(t);
@@ -357,28 +343,24 @@ struct JudgeSystem{
             Team &t = teams[RB.order[pos]];
             printScoreboardLine(t, (int)pos+1, true);
         }
-        // Prepare a working copy of order and a position map for O(1) position lookup
+        // Prepare a working copy of order and keys that will be updated as we unfreeze
         vector<int> order = RB.order;
-        vector<int> posOf(order.size());
-        for(int i=0;i<(int)order.size();++i){ posOf[order[i]] = i; }
 
-        // Use a max-heap by position for teams that currently have frozen problems (y>0)
-        priority_queue<pair<int,int>> pq; // (position, teamIdx)
-        for(int idx : order){ if(teams[idx].frozenProblemsWithY > 0) pq.push({posOf[idx], idx}); }
-
-        auto popValidTop = [&]()->pair<int,int>{
-            while(!pq.empty()){
-                auto [pos, idx] = pq.top();
-                if(teams[idx].frozenProblemsWithY <= 0 || posOf[idx] != pos){ pq.pop(); continue; }
-                return {pos, idx};
+        // Loop until no team has frozen problems with y>0
+        auto hasAnyFrozen = [&](){
+            for(int idx : order){
+                if(teams[idx].frozenProblemsWithY > 0) return true;
             }
-            return {-1, -1};
+            return false;
         };
 
-        while(true){
-            auto top = popValidTop();
-            if(top.first < 0) break;
-            int pickPos = top.first; int pickIdx = top.second;
+        while(hasAnyFrozen()){
+            // pick lowest-ranked team (last in order) that has frozen problems
+            int pickPos = -1; int pickIdx = -1;
+            for(int pos=(int)order.size()-1; pos>=0; --pos){
+                int idx = order[pos];
+                if(teams[idx].frozenProblemsWithY > 0){ pickPos = pos; pickIdx = idx; break; }
+            }
             Team &team = teams[pickIdx];
             // choose smallest problem index among team's frozen problems (with y>0 and snapshotUnsolvedAtFreeze and not unfreezed yet)
             int chosenProb = -1;
@@ -394,7 +376,8 @@ struct JudgeSystem{
                 continue;
             }
 
-            // Before unfreezing, capture old position of team
+            // Before unfreezing, capture old order and position of team
+            vector<int> oldOrder = order;
             int oldPos = pickPos;
 
             // Apply unfreeze of chosenProb: reveal post-freeze submissions
@@ -426,19 +409,14 @@ struct JudgeSystem{
             ps.unfreezedInThisScroll = true;
             // Note: After unfreeze, for displays we should use unfrozen view for this problem. But per printing requirements, we only print at initial and final scoreboard; interim lines are only ranking changes. So we don't need mixed-cell printing.
 
-            // Incrementally bubble up the team according to snapshot rank
-            int pos = oldPos;
-            while(pos > 0 && lessRankSnapshotTeamIdx(order[pos], order[pos-1])){
-                int displacedIdx = order[pos-1];
-                // print a line for each ranking increase (adjacent swap)
+            // Recompute order using updated snapshot metrics
+            auto RB2 = buildOrderUsingSnapshotOrTruth(true);
+            int newPos = -1; for(int i=0;i<(int)RB2.order.size();++i){ if(RB2.order[i]==pickIdx){ newPos = i; break; } }
+            if(newPos < oldPos){
+                int displacedIdx = oldOrder[newPos];
                 cout << team.name << ' ' << teams[displacedIdx].name << ' ' << team.solvedSnap << ' ' << team.penaltySnap << "\n";
-                swap(order[pos], order[pos-1]);
-                posOf[order[pos]] = pos; // displacedIdx moved down to pos
-                --pos;
-                posOf[order[pos]] = pos; // team moved up to pos
             }
-            // push updated position back to heap if still has frozen problems
-            if(team.frozenProblemsWithY > 0){ pq.push({pos, pickIdx}); }
+            order = RB2.order;
         }
         // After scrolling completes: print final scoreboard (unfrozen view of truth)
         auto RBfinal = buildOrderUsingSnapshotOrTruth(false);
