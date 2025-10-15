@@ -3,3 +3,6 @@ CMakeCache.txt
 cmake_install.cmake
 Makefile
 code
+/.out_*
+/.diff_*
+/.out6_full
